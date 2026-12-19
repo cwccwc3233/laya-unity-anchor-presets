@@ -3,7 +3,7 @@ import { AnchorPresetsFieldId } from "./AnchorPresetsField";
 const AnchorPresetsProperty: IEditor.FPropertyDescriptor = {
     name: "_unityAnchorPresets",
     caption: "Anchor Presets",
-    tips: "Unity 风格 RectTransform：左侧九宫格对齐/拉伸预设，右侧 Pos X/Y/Width/Height 或 Left/Top/Right/Bottom 自动同步 Laya 原生属性。",
+    tips: "Unity-style RectTransform: 4x4 Anchor Presets grid on the left, synchronized Pos X/Y/Width/Height or Left/Top/Right/Bottom on the right.",
     catalog: "Basics",
     position: "after position",
     inspector: AnchorPresetsFieldId,

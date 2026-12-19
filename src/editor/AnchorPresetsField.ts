@@ -126,7 +126,7 @@ function AnchorPresetIcon({ h, v, active, onSelect }: IAnchorPresetCellProps) {
 
     return createElement("button", {
         type: "button",
-        title: `${h} / ${v}\n点击：设置关联\nShift+点击：同时设 Anchor\nAlt+点击：同时贴合位置/拉伸`,
+        title: `${h} / ${v}\nClick: Set Relation\nShift+Click: Also set Anchor\nAlt+Click: Also set Position / Stretch`,
         style: boxStyle,
         onClick: (event: MouseEvent) => {
             event.stopPropagation();
@@ -578,7 +578,7 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
                     checked: autoAnchor,
                     onChange: (e: Event) => setAutoAnchor(Boolean((e.target as HTMLInputElement).checked))
                 }),
-                "同时设 Anchor (Shift)"
+                "Also set Anchor (Shift)"
             ),
             createElement("label", { style: { display: "flex", alignItems: "center", gap: "4px", cursor: "pointer" } },
                 createElement("input", {
@@ -586,7 +586,7 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
                     checked: autoPosition,
                     onChange: (e: Event) => setAutoPosition(Boolean((e.target as HTMLInputElement).checked))
                 }),
-                "同时贴合位置 (Alt)"
+                "Also set Position (Alt)"
             )
         ),
         createElement("div", {

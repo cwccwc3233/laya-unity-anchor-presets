@@ -15,8 +15,8 @@ A lightweight **LayaAir 3.x IDE editor extension** that brings **Unity RectTrans
   - Stretch axes automatically switch to **`Left` / `Right`** or **`Top` / `Bottom`** margin inputs.
   - Modifying margins or positions keeps LayaAir's native `x`, `y`, `width`, and `height` synchronized without losing stretch behavior.
 - **One-Click Modifiers (`Shift` / `Alt`)**:
-  - **Set Anchor (`Shift`)**: Also updates `anchorX` and `anchorY` to match the selected preset.
-  - **Snap Position / Stretch (`Alt`)**: Also snaps edges/center or stretches the widget to fit its parent bounds.
+  - **Also set Anchor (`Shift`)**: Also updates `anchorX` and `anchorY` to match the selected preset.
+  - **Also set Position (`Alt`)**: Also snaps edges/center or stretches the widget to fit its parent bounds.
 - **Zero Runtime Overhead**: Pure IDE editor scripts (`@IEditor.onLoad`, `@IEditor.inspectorField`); nothing is added to your game runtime bundle.
 
 ## Requirements
@@ -46,7 +46,7 @@ Developers migrating from Unity often get confused because **LayaAir's `Anchor` 
 | Concept | Unity (`RectTransform`) | LayaAir (`GWidget` / `ui2`) | Handled by This Plugin |
 | :--- | :--- | :--- | :--- |
 | **Alignment & Stretch relative to parent** | **Anchors (`Min` / `Max`)** | **`Relation` (`relations`)** | Selecting a preset writes `relations` relative to the parent |
-| **Node's own origin / rotation & scale center** | **Pivot (`X` / `Y`)**<br>*(bottom = `0`, top = `1`)* | **`Anchor` (`anchorX` / `anchorY`)**<br>*(top = `0`, bottom = `1`)* | Holding **`Shift`** (or checking *Set Anchor*) sets `anchorX` / `anchorY` |
+| **Node's own origin / rotation & scale center** | **Pivot (`X` / `Y`)**<br>*(bottom = `0`, top = `1`)* | **`Anchor` (`anchorX` / `anchorY`)**<br>*(top = `0`, bottom = `1`)* | Holding **`Shift`** (or checking *Also set Anchor*) sets `anchorX` / `anchorY` |
 
 - In LayaAir, `Position (x, y)` locates the widget's **`anchorX / anchorY`** point (same role as Unity's `Pivot`), while **`Relation`** decides how the widget sticks to or stretches with its parent (same role as Unity's `Anchors`).
 - Note the Y-axis convention: LayaAir uses top-down coordinates (`anchorY = 0` at top, `1` at bottom), whereas Unity uses bottom-up (`Pivot Y = 0` at bottom, `1` at top). Holding `Shift` in this plugin automatically maps top/middle/bottom to LayaAir's `0` / `0.5` / `1`.

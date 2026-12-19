@@ -15,8 +15,8 @@
   - 开启拉伸（`stretch`）后自动切换为 **`Left` / `Right`** 或 **`Top` / `Bottom`** 四周留白边距输入。
   - 调整任意参数时，自动换算并同步写入 LayaAir 原生的 `x`、`y`、`width`、`height`，同时保持拉伸状态不丢失。
 - **常用修饰键联动（`Shift` / `Alt`）**：
-  - **同时设 Anchor (`Shift`)**：将节点自身的 `anchorX` / `anchorY` 同步对齐到所选锚点方位。
-  - **同时贴合位置 (`Alt`)**：自动将节点边缘/中心贴齐父节点，或在拉伸模式下按父节点尺寸铺满。
+  - **Also set Anchor (`Shift`)**：将节点自身的 `anchorX` / `anchorY` 同步对齐到所选锚点方位。
+  - **Also set Position (`Alt`)**：自动将节点边缘/中心贴齐父节点，或在拉伸模式下按父节点尺寸铺满。
 - **零运行时侵入**：纯编辑器扩展脚本（`@IEditor.onLoad`、`@IEditor.inspectorField`），不涉及任何游戏运行期代码与包体体积。
 
 ## 版本与环境要求
@@ -46,7 +46,7 @@
 | 作用说明 | Unity (`RectTransform`) | LayaAir (`GWidget` / `ui2`) | 本插件对应行为 |
 | :--- | :--- | :--- | :--- |
 | **相对父节点的对齐与拉伸约束** | **Anchors (`Min` / `Max`)** | **`Relation` (`relations`)** | 点击九宫格预设时自动写入相对父节点的 `relations` |
-| **节点自身的定位原点 / 旋转缩放中心** | **Pivot (`X` / `Y`)**<br>*(下为 `0`，上为 `1`)* | **`Anchor` (`anchorX` / `anchorY`)**<br>*(上为 `0`，下为 `1`)* | 按住 **`Shift`**（或勾选「同时设 Anchor」）同步设置 `anchorX` / `anchorY` |
+| **节点自身的定位原点 / 旋转缩放中心** | **Pivot (`X` / `Y`)**<br>*(下为 `0`，上为 `1`)* | **`Anchor` (`anchorX` / `anchorY`)**<br>*(上为 `0`，下为 `1`)* | 按住 **`Shift`**（或勾选「Also set Anchor」）同步设置 `anchorX` / `anchorY` |
 
 - 在 LayaAir 中，节点的 `Position (x, y)` 定位、旋转与缩放都是围绕自身的 **`anchorX / anchorY`**（即 Unity 里的 **`Pivot`**）；而屏幕适配/贴边/拉伸是由 **`Relation`** 控制的（即 Unity 里的 **`Anchors`**）。
 - 方向细节差异：Unity 的 `Pivot Y` 是**下 `0` 上 `1`**，而 LayaAir 的 `anchorY` 是**上 `0` 下 `1`**（左 `0` 右 `1` 两者一致）。在本插件中按住 `Shift` 点击 `top / middle / bottom`，会自动按 LayaAir 坐标系映射为 `0 / 0.5 / 1`。
