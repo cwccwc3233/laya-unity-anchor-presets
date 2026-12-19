@@ -39,6 +39,18 @@
 - **留边距拉伸**：将水平或垂直方向切换为 `stretch`，直接在右侧输入 `Left` / `Right` / `Top` / `Bottom` 边距，LayaAir 原生 `Position` 与 `Size` 会自动换算同步，且窗口适配依然保持拉伸效果。
 - **多选支持**：同时选中多个带父节点的 UI 控件时，点击预设可批量应用。
 
+## 概念对照：LayaAir 的 `Anchor` 与 Unity 的 `Pivot` / `Anchors`
+
+从 Unity 转到 LayaAir 时最容易混淆的一点是：**LayaAir 里的 `Anchor`（`anchorX` / `anchorY`）本质上对应的是 Unity 的 `Pivot`，而不是 Unity 的 `Anchors`**：
+
+| 作用说明 | Unity (`RectTransform`) | LayaAir (`GWidget` / `ui2`) | 本插件对应行为 |
+| :--- | :--- | :--- | :--- |
+| **相对父节点的对齐与拉伸约束** | **Anchors (`Min` / `Max`)** | **`Relation` (`relations`)** | 点击九宫格预设时自动写入相对父节点的 `relations` |
+| **节点自身的定位原点 / 旋转缩放中心** | **Pivot (`X` / `Y`)**<br>*(下为 `0`，上为 `1`)* | **`Anchor` (`anchorX` / `anchorY`)**<br>*(上为 `0`，下为 `1`)* | 按住 **`Shift`**（或勾选「同时设 Anchor」）同步设置 `anchorX` / `anchorY` |
+
+- 在 LayaAir 中，节点的 `Position (x, y)` 定位、旋转与缩放都是围绕自身的 **`anchorX / anchorY`**（即 Unity 里的 **`Pivot`**）；而屏幕适配/贴边/拉伸是由 **`Relation`** 控制的（即 Unity 里的 **`Anchors`**）。
+- 方向细节差异：Unity 的 `Pivot Y` 是**下 `0` 上 `1`**，而 LayaAir 的 `anchorY` 是**上 `0` 下 `1`**（左 `0` 右 `1` 两者一致）。在本插件中按住 `Shift` 点击 `top / middle / bottom`，会自动按 LayaAir 坐标系映射为 `0 / 0.5 / 1`。
+
 ## 目录结构
 
 ```text
