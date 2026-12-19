@@ -6,6 +6,8 @@ A lightweight **LayaAir 3.x IDE editor extension** that brings **Unity RectTrans
 
 ![Anchor Presets Inspector Preview](docs/images/inspector-preview.png)
 
+![Anchor Presets 4x4 Grid Preview](docs/images/anchor-presets-grid.png)
+
 ## Features
 
 - **Unity-Style 4×4 Anchor Grid**: Quickly configure `left / center / right / stretch` × `top / middle / bottom / stretch` presets directly from `Basics -> Position` in the LayaAir Inspector.
@@ -57,6 +59,7 @@ Developers migrating from Unity often get confused because **LayaAir's `Anchor` 
 laya-unity-anchor-presets/
 ├── docs/
 │   └── images/
+│       ├── anchor-presets-grid.png
 │       └── inspector-preview.png
 ├── src/
 │   └── editor/

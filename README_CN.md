@@ -6,6 +6,8 @@
 
 ![Anchor Presets 属性面板预览](docs/images/inspector-preview.png)
 
+![Anchor Presets 4x4 九宫格展开预览](docs/images/anchor-presets-grid.png)
+
 ## 核心特性
 
 - **Unity 风格 4×4 九宫格预设**：支持 `left / center / right / stretch` × `top / middle / bottom / stretch` 快速对齐与拉伸切换。
@@ -57,6 +59,7 @@
 laya-unity-anchor-presets/
 ├── docs/
 │   └── images/
+│       ├── anchor-presets-grid.png
 │       └── inspector-preview.png
 ├── src/
 │   └── editor/
