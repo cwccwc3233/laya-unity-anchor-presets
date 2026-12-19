@@ -6,7 +6,7 @@
 
 ![Anchor Presets 属性面板预览](docs/images/inspector-preview.png)
 
-![Anchor Presets 4x4 九宫格展开预览](docs/images/anchor-presets-grid.png)
+![Anchor Presets 4x4 九宫格展开预览](docs/images/anchor-presets-grid-en.png)
 
 ## 核心特性
 
@@ -59,7 +59,7 @@
 laya-unity-anchor-presets/
 ├── docs/
 │   └── images/
-│       ├── anchor-presets-grid.png
+│       ├── anchor-presets-grid-en.png
 │       └── inspector-preview.png
 ├── src/
 │   └── editor/
