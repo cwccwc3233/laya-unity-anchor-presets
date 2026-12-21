@@ -144,14 +144,62 @@ export function subscribePresetChanges(listener: () => void): () => void {
     return () => PresetListeners.delete(listener);
 }
 
+function hasRelationCode(relations: unknown, targetCode: number): boolean {
+    if (!Array.isArray(relations)) {
+        return false;
+    }
+    for (const rel of relations) {
+        const data = (rel as { data?: unknown })?.data;
+        if (!Array.isArray(data)) {
+            continue;
+        }
+        for (let i = 0; i < data.length; i += 2) {
+            if (data[i] === targetCode) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/** 解析节点实际宽高，兼容父节点通过 Relations 拉伸或预制体实例未覆写 width/height 的情况。 */
+function resolveNodeSize(targetNode: IEditor.IMyNode | undefined, visited = new Set<IEditor.IMyNode>()): { width: number; height: number } {
+    if (!targetNode || visited.has(targetNode)) {
+        return { width: 0, height: 0 };
+    }
+    visited.add(targetNode);
+
+    const rawW = targetNode.props?.width;
+    const rawH = targetNode.props?.height;
+    let width = typeof rawW === "number" && Number.isFinite(rawW) ? rawW : 0;
+    let height = typeof rawH === "number" && Number.isFinite(rawH) ? rawH : 0;
+
+    const parentNode = targetNode.parent;
+    const relations = targetNode.props?.relations;
+    const needW = width <= 0 && (rawW === undefined || hasRelationCode(relations, 1) && hasRelationCode(relations, 2));
+    const needH = height <= 0 && (rawH === undefined || hasRelationCode(relations, 4) && hasRelationCode(relations, 5));
+
+    if ((needW || needH) && parentNode) {
+        const parentSize = resolveNodeSize(parentNode, visited);
+        if (needW && parentSize.width > 0) {
+            width = parentSize.width;
+        }
+        if (needH && parentSize.height > 0) {
+            height = parentSize.height;
+        }
+    }
+    return { width, height };
+}
+
 /** 当节点没有 relations（如普通 Sprite）时，根据其当前位置与尺寸反推最接近的对齐预设。 */
 function inferPresetFromGeometry(node: IEditor.IMyNode): { h: HorizontalPreset; v: VerticalPreset } | null {
     const parent = node?.parent;
     if (!parent) {
         return null;
     }
-    const parentW = parent.props?.width ?? 0;
-    const parentH = parent.props?.height ?? 0;
+    const parentSize = resolveNodeSize(parent);
+    const parentW = parentSize.width;
+    const parentH = parentSize.height;
     if (parentW <= 0 || parentH <= 0) {
         return null;
     }
@@ -379,8 +427,9 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
     const isStretchV = current.v === "stretch";
     const readonly = Boolean(field.react?.readonly);
 
-    const parentW = Number(parent.props?.width ?? 0);
-    const parentH = Number(parent.props?.height ?? 0);
+    const parentSize = resolveNodeSize(parent);
+    const parentW = parentSize.width;
+    const parentH = parentSize.height;
     const x = Number(field.target.getPropertyValue("x") ?? node.props?.x ?? 0);
     const y = Number(field.target.getPropertyValue("y") ?? node.props?.y ?? 0);
     const width = Number(field.target.getPropertyValue("width") ?? node.props?.width ?? 0);
@@ -470,25 +519,13 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
             const applyShift = shiftKey || autoAnchor;
             const applyAlt = altKey || autoPosition;
 
-            // 1. 若节点支持 GWidget Relations，写入相对父节点的对齐/拉伸关联。
-            if (field.target.getProperty("relations") && parent.id) {
-                const existing: Array<{ _$type?: string; target?: { _$ref?: string; id?: string }; data?: number[] }> =
-                    Array.isArray(node.props.relations) ? node.props.relations : [];
-                const filtered = existing.filter(r => r?.target !== parent && r?.target?.id !== parent.id && r?.target?._$ref !== parent.id);
-                filtered.push({
-                    _$type: "Relation",
-                    target: { _$ref: parent.id },
-                    data: [...getHorizontalRelationCodes(h), ...getVerticalRelationCodes(v)]
-                });
-                field.target.setPropertyValue("relations", filtered);
-            }
+            const curRelations = field.target.getPropertyValue("relations") ?? node.props?.relations;
+            let nextAnchorX = Number(field.target.getPropertyValue("anchorX") ?? node.props?.anchorX ?? 0);
+            let nextAnchorY = Number(field.target.getPropertyValue("anchorY") ?? node.props?.anchorY ?? 0);
+            let nextWidth = Number(field.target.getPropertyValue("width") ?? node.props?.width ?? 0);
+            let nextHeight = Number(field.target.getPropertyValue("height") ?? node.props?.height ?? 0);
 
-            let nextAnchorX = node.props.anchorX ?? 0;
-            let nextAnchorY = node.props.anchorY ?? 0;
-            let nextWidth = node.props.width ?? 0;
-            let nextHeight = node.props.height ?? 0;
-
-            // 2. Shift 或勾选「同时设 Anchor」：同步设置节点自身 Anchor。
+            // 1. 先设置 Anchor 与坐标/尺寸，避免旧 Relation 在修改坐标时反向拉扯或覆盖。
             if (applyShift) {
                 nextAnchorX = h === "left" ? 0 : h === "right" ? 1 : 0.5;
                 nextAnchorY = v === "top" ? 0 : v === "bottom" ? 1 : 0.5;
@@ -496,7 +533,7 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
                 field.target.setPropertyValue("anchorY", nextAnchorY);
             }
 
-            // 3. Alt 或勾选「同时贴合位置/拉伸」：同步将节点位置贴齐到对应边缘/中心，或按父节点尺寸拉伸。
+            // 2. Alt 或勾选「同时贴合位置/拉伸」：同步将节点位置贴齐到对应边缘/中心，或按父节点尺寸拉伸。
             if (applyAlt) {
                 if (h === "stretch") {
                     nextWidth = parentW;
@@ -521,6 +558,19 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
                 } else if (v === "bottom") {
                     field.target.setPropertyValue("y", parentH - (1 - nextAnchorY) * nextHeight);
                 }
+            }
+
+            // 3. 最后写入相对父节点的对齐/拉伸 Relations，让 Laya Relation 基于新位置记录偏移。
+            if (field.target.getProperty("relations") && parent.id) {
+                const existing: Array<{ _$type?: string; target?: { _$ref?: string; id?: string }; data?: number[] }> =
+                    Array.isArray(curRelations) ? curRelations : [];
+                const filtered = existing.filter(r => r?.target !== parent && r?.target?.id !== parent.id && r?.target?._$ref !== parent.id);
+                filtered.push({
+                    _$type: "Relation",
+                    target: { _$ref: parent.id },
+                    data: [...getHorizontalRelationCodes(h), ...getVerticalRelationCodes(v)]
+                });
+                field.target.setPropertyValue("relations", filtered);
             }
 
             const selectedNodes = (Editor.scene?.getSelection("node") as ReadonlyArray<IEditor.IMyNode> | undefined)
