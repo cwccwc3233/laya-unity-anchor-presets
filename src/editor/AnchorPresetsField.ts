@@ -307,6 +307,34 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
         if (!node) {
             return;
         }
+        let rafId = 0;
+        const scheduleRefresh = (): void => {
+            setRevision((rev: number) => rev + 1);
+            if (typeof requestAnimationFrame === "function") {
+                if (rafId) {
+                    cancelAnimationFrame(rafId);
+                }
+                rafId = requestAnimationFrame(() => {
+                    rafId = 0;
+                    setRevision((rev: number) => rev + 1);
+                });
+            }
+        };
+
+        const isAncestor = (candidate: IEditor.IMyNode): boolean => {
+            let cursor: IEditor.IMyNode | undefined = parent;
+            while (cursor) {
+                if (cursor === candidate) {
+                    return true;
+                }
+                cursor = cursor.parent;
+            }
+            return false;
+        };
+
+        const unsubscribePresets = subscribePresetChanges(() => {
+            setRevision((rev: number) => rev + 1);
+        });
         const nodeChanged = Editor.sceneManager.onNodeChanged;
         function handleNodeChanged(changedNode: IEditor.IMyNode, path: ReadonlyArray<string>): void {
             if (changedNode === node) {
@@ -325,16 +353,22 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
                         listener();
                     }
                 }
-                setRevision((rev: number) => rev + 1);
+                scheduleRefresh();
                 return;
             }
-            const property = path?.[path.length - 1];
-            if (changedNode === parent && (property === "width" || property === "height")) {
-                setRevision((rev: number) => rev + 1);
+            if (isAncestor(changedNode)) {
+                // 父节点或祖先节点尺寸/关联变化后，Laya Relation 可能在下一帧才回写子节点属性，延迟一帧二次刷新。
+                scheduleRefresh();
             }
         }
         nodeChanged.add(handleNodeChanged);
-        return () => nodeChanged.remove(handleNodeChanged);
+        return () => {
+            nodeChanged.remove(handleNodeChanged);
+            unsubscribePresets();
+            if (rafId && typeof cancelAnimationFrame === "function") {
+                cancelAnimationFrame(rafId);
+            }
+        };
     }, [node, parent]);
     if (!node || !parent) {
         return null;
