@@ -162,6 +162,28 @@ function hasRelationCode(relations: unknown, targetCode: number): boolean {
     return false;
 }
 
+function readNodeDimension(targetNode: IEditor.IMyNode, propName: "width" | "height"): number | undefined {
+    const dynamicNode = targetNode as unknown as {
+        props?: Record<string, unknown>;
+        getPropertyValue?: (name: string) => unknown;
+        width?: unknown;
+        height?: unknown;
+    };
+    const fromProps = dynamicNode.props?.[propName];
+    if (typeof fromProps === "number" && Number.isFinite(fromProps)) {
+        return fromProps;
+    }
+    const fromGetter = dynamicNode.getPropertyValue?.(propName);
+    if (typeof fromGetter === "number" && Number.isFinite(fromGetter)) {
+        return fromGetter;
+    }
+    const direct = dynamicNode[propName];
+    if (typeof direct === "number" && Number.isFinite(direct)) {
+        return direct;
+    }
+    return undefined;
+}
+
 /** 解析节点实际宽高，兼容父节点通过 Relations 拉伸或预制体实例未覆写 width/height 的情况。 */
 function resolveNodeSize(targetNode: IEditor.IMyNode | undefined, visited = new Set<IEditor.IMyNode>()): { width: number; height: number } {
     if (!targetNode || visited.has(targetNode)) {
@@ -169,10 +191,10 @@ function resolveNodeSize(targetNode: IEditor.IMyNode | undefined, visited = new 
     }
     visited.add(targetNode);
 
-    const rawW = targetNode.props?.width;
-    const rawH = targetNode.props?.height;
-    let width = typeof rawW === "number" && Number.isFinite(rawW) ? rawW : 0;
-    let height = typeof rawH === "number" && Number.isFinite(rawH) ? rawH : 0;
+    const rawW = readNodeDimension(targetNode, "width");
+    const rawH = readNodeDimension(targetNode, "height");
+    let width = rawW !== undefined ? rawW : 0;
+    let height = rawH !== undefined ? rawH : 0;
 
     const parentNode = targetNode.parent;
     const relations = targetNode.props?.relations;
