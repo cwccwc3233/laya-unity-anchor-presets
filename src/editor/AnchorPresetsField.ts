@@ -137,14 +137,18 @@ function AnchorPresetIcon({ h, v, active, onSelect }: IAnchorPresetCellProps) {
 
 const PresetCache = new WeakMap<object, { h: HorizontalPreset; v: VerticalPreset }>();
 const PresetListeners = new Set<() => void>();
+const HorizontalStretchRelationCodes = new Set<number>([1, 17, 18, 19, 20, 100]);
+const VerticalStretchRelationCodes = new Set<number>([2, 21, 22, 23, 24, 100]);
+const SceneSyncTimeoutMs = 250;
 let isApplyingPreset = false;
+let isSyncingNodes = false;
 
 export function subscribePresetChanges(listener: () => void): () => void {
     PresetListeners.add(listener);
     return () => PresetListeners.delete(listener);
 }
 
-function hasRelationCode(relations: unknown, targetCode: number): boolean {
+function hasAnyRelationCode(relations: unknown, targetCodes: ReadonlySet<number>): boolean {
     if (!Array.isArray(relations)) {
         return false;
     }
@@ -154,12 +158,47 @@ function hasRelationCode(relations: unknown, targetCode: number): boolean {
             continue;
         }
         for (let i = 0; i < data.length; i += 2) {
-            if (data[i] === targetCode) {
+            if (targetCodes.has(data[i] as number)) {
                 return true;
             }
         }
     }
     return false;
+}
+
+/** 收集节点及其全部祖先节点，用于在读取或拉伸计算前同步场景进程中的实时尺寸。 */
+function collectNodeHierarchyChain(startNode: IEditor.IMyNode | undefined): IEditor.IMyNode[] {
+    const chain: IEditor.IMyNode[] = [];
+    let cursor: IEditor.IMyNode | undefined = startNode;
+    while (cursor) {
+        chain.push(cursor);
+        cursor = cursor.parent;
+    }
+    return chain;
+}
+
+/** 从场景进程同步节点列表的最新计算属性（含 Relation 拉伸后的真实宽高），带超时兜底防止异步卡死。 */
+async function syncNodesWithScene(nodes: ReadonlyArray<IEditor.IMyNode>): Promise<void> {
+    if (!nodes.length || typeof Editor.scene?.syncNodes !== "function") {
+        return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    isSyncingNodes = true;
+    try {
+        await Promise.race([
+            Editor.scene.syncNodes(nodes),
+            new Promise<void>(resolve => {
+                timer = setTimeout(resolve, SceneSyncTimeoutMs);
+            })
+        ]);
+    } catch {
+        // 忽略偶发场景同步异常，回退使用本地节点属性。
+    } finally {
+        if (timer !== undefined) {
+            clearTimeout(timer);
+        }
+        isSyncingNodes = false;
+    }
 }
 
 function readNodeDimension(targetNode: IEditor.IMyNode, propName: "width" | "height"): number | undefined {
@@ -198,8 +237,8 @@ function resolveNodeSize(targetNode: IEditor.IMyNode | undefined, visited = new 
 
     const parentNode = targetNode.parent;
     const relations = targetNode.props?.relations;
-    const needW = width <= 0 && (rawW === undefined || hasRelationCode(relations, 1) && hasRelationCode(relations, 2));
-    const needH = height <= 0 && (rawH === undefined || hasRelationCode(relations, 4) && hasRelationCode(relations, 5));
+    const needW = width <= 0 && (rawW === undefined || hasAnyRelationCode(relations, HorizontalStretchRelationCodes));
+    const needH = height <= 0 && (rawH === undefined || hasAnyRelationCode(relations, VerticalStretchRelationCodes));
 
     if ((needW || needH) && parentNode) {
         const parentSize = resolveNodeSize(parentNode, visited);
@@ -377,8 +416,12 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
         if (!node) {
             return;
         }
+        let disposed = false;
         let rafId = 0;
         const scheduleRefresh = (): void => {
+            if (disposed) {
+                return;
+            }
             setRevision((rev: number) => rev + 1);
             if (typeof requestAnimationFrame === "function") {
                 if (rafId) {
@@ -386,8 +429,20 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
                 }
                 rafId = requestAnimationFrame(() => {
                     rafId = 0;
-                    setRevision((rev: number) => rev + 1);
+                    if (!disposed) {
+                        setRevision((rev: number) => rev + 1);
+                    }
                 });
+            }
+        };
+
+        const syncAndRefresh = async (): Promise<void> => {
+            if (isSyncingNodes || disposed) {
+                return;
+            }
+            await syncNodesWithScene(collectNodeHierarchyChain(node));
+            if (!disposed) {
+                scheduleRefresh();
             }
         };
 
@@ -402,11 +457,19 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
             return false;
         };
 
+        // 初次选中子节点时立即向场景进程同步父级与祖先节点尺寸，避免未点过父节点前 props 宽高仍是旧值。
+        void syncAndRefresh();
+
         const unsubscribePresets = subscribePresetChanges(() => {
-            setRevision((rev: number) => rev + 1);
+            if (!disposed) {
+                setRevision((rev: number) => rev + 1);
+            }
         });
         const nodeChanged = Editor.sceneManager.onNodeChanged;
         function handleNodeChanged(changedNode: IEditor.IMyNode, path: ReadonlyArray<string>): void {
+            if (disposed) {
+                return;
+            }
             if (changedNode === node) {
                 const lastProp = path?.[path.length - 1];
                 // 仅当 Relations 被外部修改时才清除缓存的 Anchor Preset；调整 x/y/width/height 绝不应改变拉伸预设（与 Unity 一致）
@@ -427,12 +490,13 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
                 return;
             }
             if (isAncestor(changedNode)) {
-                // 父节点或祖先节点尺寸/关联变化后，Laya Relation 可能在下一帧才回写子节点属性，延迟一帧二次刷新。
-                scheduleRefresh();
+                // 父节点或祖先节点尺寸/关联变化后，先同步场景里 Laya Relation 回写后的最新父级尺寸再刷新面板。
+                void syncAndRefresh();
             }
         }
         nodeChanged.add(handleNodeChanged);
         return () => {
+            disposed = true;
             nodeChanged.remove(handleNodeChanged);
             unsubscribePresets();
             if (rafId && typeof cancelAnimationFrame === "function") {
@@ -532,12 +596,22 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
         return okH && okY;
     }
 
-    function applyPreset(h: HorizontalPreset, v: VerticalPreset, shiftKey: boolean, altKey: boolean): void {
-        if (field.react?.readonly || !node || !parent) {
+    async function applyPreset(h: HorizontalPreset, v: VerticalPreset, shiftKey: boolean, altKey: boolean): Promise<void> {
+        if (field.react?.readonly || !node || !parent || isApplyingPreset) {
             return;
         }
         isApplyingPreset = true;
         try {
+            // 先从场景进程同步父级与祖先节点最新宽高，防止未单独点击过父对象时读到旧尺寸导致拉伸不准。
+            await syncNodesWithScene(collectNodeHierarchyChain(node));
+            if (field.inspector?.target !== node) {
+                return;
+            }
+
+            const latestParentSize = resolveNodeSize(parent);
+            const targetParentW = latestParentSize.width > 0 ? latestParentSize.width : parentW;
+            const targetParentH = latestParentSize.height > 0 ? latestParentSize.height : parentH;
+
             const applyShift = shiftKey || autoAnchor;
             const applyAlt = altKey || autoPosition;
 
@@ -547,52 +621,60 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
             let nextWidth = Number(field.target.getPropertyValue("width") ?? node.props?.width ?? 0);
             let nextHeight = Number(field.target.getPropertyValue("height") ?? node.props?.height ?? 0);
 
-            // 1. 先设置 Anchor 与坐标/尺寸，避免旧 Relation 在修改坐标时反向拉扯或覆盖。
-            if (applyShift) {
-                nextAnchorX = h === "left" ? 0 : h === "right" ? 1 : 0.5;
-                nextAnchorY = v === "top" ? 0 : v === "bottom" ? 1 : 0.5;
-                field.target.setPropertyValue("anchorX", nextAnchorX);
-                field.target.setPropertyValue("anchorY", nextAnchorY);
-            }
-
-            // 2. Alt 或勾选「同时贴合位置/拉伸」：同步将节点位置贴齐到对应边缘/中心，或按父节点尺寸拉伸。
-            if (applyAlt) {
-                if (h === "stretch") {
-                    nextWidth = parentW;
-                    field.target.setPropertyValue("width", nextWidth);
-                    field.target.setPropertyValue("x", nextAnchorX * nextWidth);
-                } else if (h === "left") {
-                    field.target.setPropertyValue("x", nextAnchorX * nextWidth);
-                } else if (h === "center") {
-                    field.target.setPropertyValue("x", parentW * 0.5 + (nextAnchorX - 0.5) * nextWidth);
-                } else if (h === "right") {
-                    field.target.setPropertyValue("x", parentW - (1 - nextAnchorX) * nextWidth);
+            const applyChanges = (): void => {
+                // 1. 先设置 Anchor 与坐标/尺寸，避免旧 Relation 在修改坐标时反向拉扯或覆盖。
+                if (applyShift) {
+                    nextAnchorX = h === "left" ? 0 : h === "right" ? 1 : 0.5;
+                    nextAnchorY = v === "top" ? 0 : v === "bottom" ? 1 : 0.5;
+                    field.target.setPropertyValue("anchorX", nextAnchorX);
+                    field.target.setPropertyValue("anchorY", nextAnchorY);
                 }
 
-                if (v === "stretch") {
-                    nextHeight = parentH;
-                    field.target.setPropertyValue("height", nextHeight);
-                    field.target.setPropertyValue("y", nextAnchorY * nextHeight);
-                } else if (v === "top") {
-                    field.target.setPropertyValue("y", nextAnchorY * nextHeight);
-                } else if (v === "middle") {
-                    field.target.setPropertyValue("y", parentH * 0.5 + (nextAnchorY - 0.5) * nextHeight);
-                } else if (v === "bottom") {
-                    field.target.setPropertyValue("y", parentH - (1 - nextAnchorY) * nextHeight);
-                }
-            }
+                // 2. Alt 或勾选「同时贴合位置/拉伸」：同步将节点位置贴齐到对应边缘/中心，或按父节点实时尺寸拉伸。
+                if (applyAlt) {
+                    if (h === "stretch") {
+                        nextWidth = targetParentW;
+                        field.target.setPropertyValue("width", nextWidth);
+                        field.target.setPropertyValue("x", nextAnchorX * nextWidth);
+                    } else if (h === "left") {
+                        field.target.setPropertyValue("x", nextAnchorX * nextWidth);
+                    } else if (h === "center") {
+                        field.target.setPropertyValue("x", targetParentW * 0.5 + (nextAnchorX - 0.5) * nextWidth);
+                    } else if (h === "right") {
+                        field.target.setPropertyValue("x", targetParentW - (1 - nextAnchorX) * nextWidth);
+                    }
 
-            // 3. 最后写入相对父节点的对齐/拉伸 Relations，让 Laya Relation 基于新位置记录偏移。
-            if (field.target.getProperty("relations") && parent.id) {
-                const existing: Array<{ _$type?: string; target?: { _$ref?: string; id?: string }; data?: number[] }> =
-                    Array.isArray(curRelations) ? curRelations : [];
-                const filtered = existing.filter(r => r?.target !== parent && r?.target?.id !== parent.id && r?.target?._$ref !== parent.id);
-                filtered.push({
-                    _$type: "Relation",
-                    target: { _$ref: parent.id },
-                    data: [...getHorizontalRelationCodes(h), ...getVerticalRelationCodes(v)]
-                });
-                field.target.setPropertyValue("relations", filtered);
+                    if (v === "stretch") {
+                        nextHeight = targetParentH;
+                        field.target.setPropertyValue("height", nextHeight);
+                        field.target.setPropertyValue("y", nextAnchorY * nextHeight);
+                    } else if (v === "top") {
+                        field.target.setPropertyValue("y", nextAnchorY * nextHeight);
+                    } else if (v === "middle") {
+                        field.target.setPropertyValue("y", targetParentH * 0.5 + (nextAnchorY - 0.5) * nextHeight);
+                    } else if (v === "bottom") {
+                        field.target.setPropertyValue("y", targetParentH - (1 - nextAnchorY) * nextHeight);
+                    }
+                }
+
+                // 3. 最后写入相对父节点的对齐/拉伸 Relations，让 Laya Relation 基于新位置记录偏移。
+                if (field.target.getProperty("relations") && parent.id) {
+                    const existing: Array<{ _$type?: string; target?: { _$ref?: string; id?: string }; data?: number[] }> =
+                        Array.isArray(curRelations) ? curRelations : [];
+                    const filtered = existing.filter(r => r?.target !== parent && r?.target?.id !== parent.id && r?.target?._$ref !== parent.id);
+                    filtered.push({
+                        _$type: "Relation",
+                        target: { _$ref: parent.id },
+                        data: [...getHorizontalRelationCodes(h), ...getVerticalRelationCodes(v)]
+                    });
+                    field.target.setPropertyValue("relations", filtered);
+                }
+            };
+
+            if (typeof Editor.scene?.runBatch === "function") {
+                Editor.scene.runBatch(applyChanges);
+            } else {
+                applyChanges();
             }
 
             const selectedNodes = (Editor.scene?.getSelection("node") as ReadonlyArray<IEditor.IMyNode> | undefined)
@@ -604,7 +686,10 @@ function AnchorPresetsPanel({ field }: { field: IEditor.PropertyField }) {
             for (const listener of PresetListeners) {
                 listener();
             }
-            setRevision((rev: number) => rev + 1);
+            await syncNodesWithScene([node]);
+            if (field.inspector?.target === node) {
+                setRevision((rev: number) => rev + 1);
+            }
         } finally {
             isApplyingPreset = false;
         }
